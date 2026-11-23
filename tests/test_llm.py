@@ -1,4 +1,3 @@
-
 import json
 import unittest
 from io import BytesIO
@@ -43,6 +42,35 @@ class TestLLM(unittest.TestCase):
             payload["messages"][1]["content"],
             "Hello"
         )
+
+
+    @patch("core.llm.urlopen")
+    @patch.dict("os.environ", {
+        "GAIOS_MODEL": "test-model",
+        "GAIOS_THINKING": "true",
+    })
+    def test_chat_uses_configuration(self, mock_urlopen):
+        fake_response = {
+            "message": {
+                "role": "assistant",
+                "content": "Configured response"
+            }
+        }
+
+        mock_urlopen.return_value.__enter__.return_value = (
+            BytesIO(json.dumps(fake_response).encode("utf-8"))
+        )
+
+        result = chat([
+            {"role": "user", "content": "Test"}
+        ])
+
+        request = mock_urlopen.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+
+        self.assertEqual(result, "Configured response")
+        self.assertEqual(payload["model"], "test-model")
+        self.assertTrue(payload["think"])
 
 
 if __name__ == "__main__":

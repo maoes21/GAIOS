@@ -3,9 +3,8 @@ import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from config.settings import load_settings
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
-DEFAULT_MODEL = "qwen3.5:4b"
 
 SYSTEM_PROMPT = """
 You are the local AI assistant operating within GAIOS
@@ -29,25 +28,29 @@ You are one replaceable component of GAIOS, not the entire system.
 
 
 def chat(messages: list[dict[str, str]]) -> str:
+    settings = load_settings()
+
     payload = {
-        "model": DEFAULT_MODEL,
+        "model": settings.model,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             *messages,
         ],
         "stream": False,
-        "think": False,
+        "think": settings.thinking,
     }
 
     request = Request(
-        OLLAMA_URL,
+        settings.ollama_url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
 
     try:
-        with urlopen(request, timeout=180) as response:
+        with urlopen(
+            request, timeout=settings.timeout
+        ) as response:
             result = json.load(response)
     except HTTPError as exc:
         raise RuntimeError(

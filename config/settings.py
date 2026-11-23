@@ -1,0 +1,34 @@
+
+import os
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Settings:
+    ollama_url: str = "http://127.0.0.1:11434/api/chat"
+    model: str = "qwen3.5:4b"
+    thinking: bool = False
+    timeout: int = 180
+
+
+def load_settings() -> Settings:
+    """Load GAIOS settings from environment variables."""
+
+    thinking = os.getenv(
+        "GAIOS_THINKING", "false"
+    ).strip().lower() in ("true", "1", "yes")
+
+    timeout = int(os.getenv("GAIOS_TIMEOUT", "180"))
+
+    if timeout <= 0:
+        raise ValueError("GAIOS_TIMEOUT must be positive")
+
+    return Settings(
+        ollama_url=os.getenv(
+            "GAIOS_OLLAMA_URL",
+            "http://127.0.0.1:11434/api/chat",
+        ),
+        model=os.getenv("GAIOS_MODEL", "qwen3.5:4b"),
+        thinking=thinking,
+        timeout=timeout,
+    )
