@@ -1,12 +1,15 @@
 
 from core.llm import chat
+from memory.storage import ConversationStore
 
 
 def main() -> None:
-    print("GAIOS — Local AI Interface")
-    print("Type /exit to quit.\n")
+    store = ConversationStore()
+    history = store.get_messages()
 
-    history: list[dict[str, str]] = []
+    print("GAIOS — Local AI Interface")
+    print(f"Loaded {len(history)} previous messages.")
+    print("Type /exit to quit.\n")
 
     while True:
         try:
@@ -33,14 +36,13 @@ def main() -> None:
             print(f"\nGAIOS error: {exc}\n")
             continue
 
-        history.append({
-            "role": "user",
-            "content": user_input,
-        })
-        history.append({
-            "role": "assistant",
-            "content": answer,
-        })
+        store.add_message("user", user_input)
+        store.add_message("assistant", answer)
+
+        history.extend([
+            {"role": "user", "content": user_input},
+            {"role": "assistant", "content": answer},
+        ])
 
         print(f"\nGAIOS: {answer}\n")
 
