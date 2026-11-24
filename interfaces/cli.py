@@ -5,10 +5,11 @@ from memory.storage import ConversationStore
 
 def main() -> None:
     store = ConversationStore()
-    history = store.get_messages()
+    restored_history = store.get_messages()
+    current_history: list[dict[str, str]] = []
 
     print("GAIOS — Local AI Interface")
-    print(f"Loaded {len(history)} previous messages.")
+    print(f"Loaded {len(restored_history)} previous messages.")
     print("Type /exit to quit.\n")
 
     while True:
@@ -26,7 +27,19 @@ def main() -> None:
             continue
 
         messages = [
-            *history,
+            *restored_history,
+            {
+                "role": "system",
+                "content": (
+                    "GAIOS session boundary: The messages above "
+                    "were restored from earlier application sessions. "
+                    "The messages below are from the current session. "
+                    "You may use restored messages as historical "
+                    "context, but must distinguish them from current "
+                    "session messages."
+                ),
+            },
+            *current_history,
             {"role": "user", "content": user_input},
         ]
 
@@ -39,7 +52,7 @@ def main() -> None:
         store.add_message("user", user_input)
         store.add_message("assistant", answer)
 
-        history.extend([
+        current_history.extend([
             {"role": "user", "content": user_input},
             {"role": "assistant", "content": answer},
         ])
