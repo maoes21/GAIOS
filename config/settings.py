@@ -1,6 +1,7 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -9,14 +10,18 @@ class Settings:
     model: str = "qwen3.5:4b"
     thinking: bool = False
     timeout: int = 180
+    database_path: Path = Path(
+        r"E:\GAIOS-Data\Memory\conversations.db"
+    )
 
 
 def load_settings() -> Settings:
-    """Load GAIOS settings from environment variables."""
-
-    thinking = os.getenv(
-        "GAIOS_THINKING", "false"
-    ).strip().lower() in ("true", "1", "yes")
+    thinking = (
+        os.getenv("GAIOS_THINKING", "false")
+        .strip()
+        .lower()
+        in ("true", "1", "yes")
+    )
 
     timeout = int(os.getenv("GAIOS_TIMEOUT", "180"))
 
@@ -28,7 +33,14 @@ def load_settings() -> Settings:
             "GAIOS_OLLAMA_URL",
             "http://127.0.0.1:11434/api/chat",
         ),
-        model=os.getenv("GAIOS_MODEL", "qwen3.5:4b"),
+        model=os.getenv(
+            "GAIOS_MODEL",
+            "qwen3.5:4b",
+        ),
         thinking=thinking,
         timeout=timeout,
+        database_path=Path(os.getenv(
+            "GAIOS_DATABASE_PATH",
+            r"E:\GAIOS-Data\Memory\conversations.db",
+        )),
     )

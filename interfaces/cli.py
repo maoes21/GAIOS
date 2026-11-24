@@ -1,16 +1,40 @@
 
-from core.llm import chat
-from memory.storage import ConversationStore
+import sqlite3
+
+from config.settings import load_settings
+from core.conversation import ConversationManager
+from interfaces.commands import CommandRouter
+from memory.repository import ConversationRepository
 
 
 def main() -> None:
-    store = ConversationStore()
-    restored_history = store.get_messages()
-    current_history: list[dict[str, str]] = []
+    try:
+        settings = load_settings()
+
+        repository = ConversationRepository(
+            settings.database_path
+        )
+
+        manager = ConversationManager(repository)
+        router = CommandRouter(manager)
+
+    except (OSError, ValueError, RuntimeError,
+            sqlite3.Error) as exc:
+        print(f"GAIOS initialization error: {exc}")
+        return
 
     print("GAIOS — Local AI Interface")
-    print(f"Loaded {len(restored_history)} previous messages.")
-    print("Type /exit to quit.\n")
+    print(f"Model: {settings.model}")
+    print(f"Database: {settings.database_path}")
+    print("Type /help for available commands.\n")
+
+    conversations = manager.list_conversations()
+
+    if conversations:
+        print(router.execute("/list").output)
+        print("\nUse /resume or /new to begin.\n")
+    else:
+        print("Use /new <title> to begin.\n")
 
     while True:
         try:
@@ -19,45 +43,34 @@ def main() -> None:
             print("\nGoodbye.")
             break
 
-        if user_input.lower() == "/exit":
-            print("Goodbye.")
-            break
-
         if not user_input:
             continue
 
-        messages = [
-            *restored_history,
-            {
-                "role": "system",
-                "content": (
-                    "GAIOS session boundary: The messages above "
-                    "were restored from earlier application sessions. "
-                    "The messages below are from the current session. "
-                    "You may use restored messages as historical "
-                    "context, but must distinguish them from current "
-                    "session messages."
-                ),
-            },
-            *current_history,
-            {"role": "user", "content": user_input},
-        ]
-
         try:
-            answer = chat(messages)
-        except RuntimeError as exc:
+            if user_input.startswith("/"):
+                result = router.execute(user_input)
+
+                print(f"\n{result.output}\n")
+
+                if result.should_exit:
+                    break
+
+                continue
+
+            if manager.conversation_id is None:
+                print(
+                    "\nCreate or resume a conversation "
+                    "before sending messages.\n"
+                )
+                continue
+
+            answer = manager.send_message(user_input)
+
+            print(f"\nGAIOS: {answer}\n")
+
+        except (RuntimeError, ValueError,
+                OSError, sqlite3.Error) as exc:
             print(f"\nGAIOS error: {exc}\n")
-            continue
-
-        store.add_message("user", user_input)
-        store.add_message("assistant", answer)
-
-        current_history.extend([
-            {"role": "user", "content": user_input},
-            {"role": "assistant", "content": answer},
-        ])
-
-        print(f"\nGAIOS: {answer}\n")
 
 
 if __name__ == "__main__":

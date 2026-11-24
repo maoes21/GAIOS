@@ -25,6 +25,17 @@ class TestSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_settings()
 
+    @patch.dict("os.environ", {
+        "GAIOS_DATABASE_PATH": "test-data.db",
+    })
+    def test_database_path_override(self):
+        settings = load_settings()
+
+        self.assertEqual(
+            str(settings.database_path),
+            "test-data.db",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
