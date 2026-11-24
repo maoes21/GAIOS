@@ -1,6 +1,7 @@
 
 from collections.abc import Callable
 
+from core.context import ContextBuilder
 from core.llm import chat
 from memory.repository import ConversationRepository
 
@@ -11,9 +12,13 @@ class ConversationManager:
         self,
         repository: ConversationRepository,
         inference: Callable = chat,
+        context_builder: ContextBuilder | None = None,
     ):
         self.repository = repository
         self.inference = inference
+        self.context_builder = (
+            context_builder or ContextBuilder()
+        )
 
         self.conversation_id: str | None = None
         self.session_id: str | None = None
@@ -50,6 +55,16 @@ class ConversationManager:
             self.conversation_id
         )
 
+    def find_user_evidence(
+        self,
+        query: str,
+    ) -> list[dict]:
+
+        return self.context_builder.find_user_evidence(
+            self.get_history(),
+            query,
+        )
+
     def send_message(self, content: str) -> str:
         if (
             self.conversation_id is None
@@ -62,20 +77,11 @@ class ConversationManager:
         if not content:
             raise ValueError("Message cannot be empty")
 
-        history = self.get_history()
-
-        messages = [
-            {
-                "role": message["role"],
-                "content": message["content"],
-            }
-            for message in history
-        ]
-
-        messages.append({
-            "role": "user",
-            "content": content,
-        })
+        messages = self.context_builder.build(
+            history=self.get_history(),
+            current_session_id=self.session_id,
+            user_input=content,
+        )
 
         answer = self.inference(messages)
 

@@ -36,9 +36,16 @@ class TestConversationManager(unittest.TestCase):
 
         self.assertEqual(answer, "Test response")
 
-        self.inference.assert_called_once_with([
-            {"role": "user", "content": "Hello"}
-        ])
+        self.inference.assert_called_once()
+
+        messages = self.inference.call_args.args[0]
+
+        self.assertEqual(messages[0]["role"], "user")
+
+        self.assertIn(
+            "Current user request:\nHello",
+            messages[0]["content"],
+        )
 
         history = self.repository.get_messages(
             conversation
@@ -92,6 +99,47 @@ class TestConversationManager(unittest.TestCase):
         self.assertEqual(
             self.manager.get_history(),
             [],
+        )
+
+    
+    def test_find_original_user_evidence(self):
+        self.manager.new_conversation("Evidence test")
+
+        self.inference.return_value = (
+            "Test phrase: blue comet two"
+        )
+
+        self.manager.send_message(
+            "Test phrase: silver orbit seven"
+        )
+
+        evidence = self.manager.find_user_evidence(
+            "test phrase"
+        )
+
+        self.assertEqual(len(evidence), 1)
+
+        self.assertEqual(
+            evidence[0]["content"],
+            "Test phrase: silver orbit seven",
+        )
+
+    def test_context_excludes_other_conversations(self):
+        self.manager.new_conversation("First")
+
+        self.manager.send_message(
+            "PRIVATE_FIRST_CONVERSATION"
+        )
+
+        self.manager.new_conversation("Second")
+
+        self.manager.send_message("Hello")
+
+        messages = self.inference.call_args.args[0]
+
+        self.assertNotIn(
+            "PRIVATE_FIRST_CONVERSATION",
+            messages[0]["content"],
         )
 
 
