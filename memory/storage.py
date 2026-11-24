@@ -1,5 +1,6 @@
 
 import sqlite3
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 
@@ -14,8 +15,11 @@ class ConversationStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
+    @contextmanager
     def _connect(self):
-        return sqlite3.connect(self.db_path)
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            with conn:
+                yield conn
 
     def _initialize(self):
         with self._connect() as conn:
