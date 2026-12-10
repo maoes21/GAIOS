@@ -172,3 +172,65 @@ class MemoryRepository:
                 )).fetchall()
 
         return [dict(row) for row in rows]
+
+    def update_memory(
+        self,
+        key: str,
+        content: str,
+        source_reference: str | None = None,
+    ) -> bool:
+
+        key = key.strip().casefold()
+        content = content.strip()
+
+        if not key:
+            raise ValueError("Memory key cannot be empty")
+
+        if not content:
+            raise ValueError("Memory content cannot be empty")
+
+        with self._connection() as conn:
+            cursor = conn.execute("""
+                UPDATE memories
+                SET content = ?,
+                    source_reference = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE key = ?
+            """, (
+                content,
+                source_reference,
+                key,
+            ))
+
+            return cursor.rowcount == 1
+
+    def delete_memory(self, key: str) -> bool:
+        key = key.strip().casefold()
+
+        if not key:
+            raise ValueError("Memory key cannot be empty")
+
+        with self._connection() as conn:
+            cursor = conn.execute("""
+                DELETE FROM memories
+                WHERE key = ?
+            """, (key,))
+
+            return cursor.rowcount == 1
+
+    def search_memories(self, query: str) -> list[dict]:
+        query = query.strip().casefold()
+
+        if not query:
+            raise ValueError("Search query cannot be empty")
+
+        memories = self.list_memories()
+
+        return [
+            memory
+            for memory in memories
+            if any(
+                query in memory[field].casefold()
+                for field in ("key", "content", "category")
+            )
+        ]

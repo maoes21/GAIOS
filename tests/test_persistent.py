@@ -184,6 +184,91 @@ class TestMemoryRepository(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             MemoryRepository(other_path)
 
+    def test_update_preserves_identity(self):
+        memory_id = self.repository.create_memory(
+            "hardware.ram",
+            "16 GB",
+            "hardware",
+        )
+
+        original = self.repository.get_memory(
+            "hardware.ram"
+        )
+
+        updated = self.repository.update_memory(
+            "hardware.ram",
+            "64 GB",
+        )
+
+        memory = self.repository.get_memory(
+            "hardware.ram"
+        )
+
+        self.assertTrue(updated)
+        self.assertEqual(memory["id"], memory_id)
+        self.assertEqual(memory["content"], "64 GB")
+        self.assertEqual(memory["category"], "hardware")
+
+        self.assertEqual(
+            memory["created_at"],
+            original["created_at"],
+        )
+
+    def test_update_missing_memory(self):
+        updated = self.repository.update_memory(
+            "nonexistent",
+            "New content",
+        )
+
+        self.assertFalse(updated)
+
+    def test_delete_memory(self):
+        self.repository.create_memory(
+            "example",
+            "Example content",
+        )
+
+        deleted = self.repository.delete_memory(
+            "example"
+        )
+
+        self.assertTrue(deleted)
+
+        second = MemoryRepository(self.db_path)
+
+        self.assertIsNone(
+            second.get_memory("example")
+        )
+
+    def test_delete_missing_memory(self):
+        self.assertFalse(
+            self.repository.delete_memory("nonexistent")
+        )
+
+    def test_search_memories(self):
+        self.repository.create_memory(
+            "hardware.gpu",
+            "NVIDIA RTX 2070",
+            "hardware",
+        )
+
+        self.repository.create_memory(
+            "development.os",
+            "Windows",
+            "preference",
+        )
+
+        results = self.repository.search_memories(
+            "nvidia"
+        )
+
+        self.assertEqual(len(results), 1)
+
+        self.assertEqual(
+            results[0]["key"],
+            "hardware.gpu",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
