@@ -13,6 +13,9 @@ class Settings:
     database_path: Path = Path(
         r"E:\GAIOS-Data\Memory\conversations.db"
     )
+    memory_database_path: Path = Path(
+        r"E:\GAIOS-Data\Memory\memories.db"
+    )
 
 
 def load_settings() -> Settings:
@@ -42,5 +45,9 @@ def load_settings() -> Settings:
         database_path=Path(os.getenv(
             "GAIOS_DATABASE_PATH",
             r"E:\GAIOS-Data\Memory\conversations.db",
+        )),
+        memory_database_path=Path(os.getenv(
+            "GAIOS_MEMORY_DATABASE_PATH",
+            r"E:\GAIOS-Data\Memory\memories.db",
         )),
     )

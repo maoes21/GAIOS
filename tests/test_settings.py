@@ -35,6 +35,17 @@ class TestSettings(unittest.TestCase):
             str(settings.database_path),
             "test-data.db",
         )
+    
+    @patch.dict("os.environ", {
+        "GAIOS_MEMORY_DATABASE_PATH": "test-memories.db",
+    })
+    def test_memory_database_path_override(self):
+        settings = load_settings()
+
+        self.assertEqual(
+            str(settings.memory_database_path),
+            "test-memories.db",
+        )
 
 
 if __name__ == "__main__":
