@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from core.context import ContextBuilder
 from core.llm import chat
+from core.retrieval import MemoryRetriever
 from memory.repository import ConversationRepository
 
 
@@ -13,12 +14,16 @@ class ConversationManager:
         repository: ConversationRepository,
         inference: Callable = chat,
         context_builder: ContextBuilder | None = None,
+        memory_retriever: MemoryRetriever | None = None,
     ):
         self.repository = repository
         self.inference = inference
+
         self.context_builder = (
             context_builder or ContextBuilder()
         )
+
+        self.memory_retriever = memory_retriever
 
         self.conversation_id: str | None = None
         self.session_id: str | None = None
@@ -49,7 +54,9 @@ class ConversationManager:
 
     def get_history(self) -> list[dict]:
         if self.conversation_id is None:
-            raise RuntimeError("No active conversation")
+            raise RuntimeError(
+                "No active conversation"
+            )
 
         return self.repository.get_messages(
             self.conversation_id
@@ -70,17 +77,28 @@ class ConversationManager:
             self.conversation_id is None
             or self.session_id is None
         ):
-            raise RuntimeError("No active conversation")
+            raise RuntimeError(
+                "No active conversation"
+            )
 
         content = content.strip()
 
         if not content:
-            raise ValueError("Message cannot be empty")
+            raise ValueError(
+                "Message cannot be empty"
+            )
+
+        memories = (
+            self.memory_retriever.retrieve(content)
+            if self.memory_retriever is not None
+            else []
+        )
 
         messages = self.context_builder.build(
             history=self.get_history(),
             current_session_id=self.session_id,
             user_input=content,
+            memories=memories,
         )
 
         answer = self.inference(messages)

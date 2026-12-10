@@ -4,6 +4,7 @@ import sqlite3
 from config.settings import load_settings
 from core.conversation import ConversationManager
 from core.memory import MemoryManager
+from core.retrieval import MemoryRetriever
 from interfaces.commands import CommandRouter
 from memory.repository import ConversationRepository
 from memory.persistent import MemoryRepository
@@ -12,6 +13,15 @@ from memory.persistent import MemoryRepository
 def main() -> None:
     try:
         settings = load_settings()
+
+        if (
+            settings.database_path.resolve()
+            == settings.memory_database_path.resolve()
+        ):
+            raise ValueError(
+                "Conversation and memory databases "
+                "must use separate files"
+            )
 
         repository = ConversationRepository(
             settings.database_path
@@ -25,22 +35,41 @@ def main() -> None:
             memory_repository
         )
 
-        manager = ConversationManager(repository)
+        memory_retriever = MemoryRetriever(
+            memory_manager
+        )
+
+        manager = ConversationManager(
+            repository,
+            memory_retriever=memory_retriever,
+        )
 
         router = CommandRouter(
             manager,
             memory_manager=memory_manager,
         )
 
-    except (OSError, ValueError, RuntimeError,
-            sqlite3.Error) as exc:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        sqlite3.Error,
+    ) as exc:
+
         print(f"GAIOS initialization error: {exc}")
         return
 
     print("GAIOS — Local AI Interface")
     print(f"Model: {settings.model}")
-    print(f"Conversation database: {settings.database_path}")
-    print(f"Memory database: {settings.memory_database_path}")
+    print(
+        f"Conversation database: "
+        f"{settings.database_path}"
+    )
+    print(
+        f"Memory database: "
+        f"{settings.memory_database_path}"
+    )
+    print("Persistent memory retrieval: Enabled")
     print("Type /help for available commands.\n")
 
     conversations = manager.list_conversations()
@@ -54,6 +83,7 @@ def main() -> None:
     while True:
         try:
             user_input = input("You: ").strip()
+
         except (EOFError, KeyboardInterrupt):
             print("\nGoodbye.")
             break
@@ -83,8 +113,13 @@ def main() -> None:
 
             print(f"\nGAIOS: {answer}\n")
 
-        except (RuntimeError, ValueError,
-                OSError, sqlite3.Error) as exc:
+        except (
+            RuntimeError,
+            ValueError,
+            OSError,
+            sqlite3.Error,
+        ) as exc:
+
             print(f"\nGAIOS error: {exc}\n")
 
 
