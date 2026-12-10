@@ -8,6 +8,9 @@ from core.conversation import ConversationManager
 from interfaces.commands import CommandRouter
 from memory.repository import ConversationRepository
 
+from core.memory import MemoryManager
+from memory.persistent import MemoryRepository
+
 
 class TestCommandRouter(unittest.TestCase):
 
@@ -141,6 +144,91 @@ class TestCommandRouter(unittest.TestCase):
         result = self.router.execute("/exit")
 
         self.assertTrue(result.should_exit)
+
+    def test_memory_command_delegation(self):
+        memory_path = (
+            self.manager.repository.db_path.parent
+            / "memories.db"
+        )
+
+        memory_manager = MemoryManager(
+            MemoryRepository(memory_path)
+        )
+
+        router = CommandRouter(
+            self.manager,
+            memory_manager=memory_manager,
+        )
+
+        result = router.execute(
+            "/remember general example Test content"
+        )
+
+        self.assertIn("Memory created", result.output)
+
+        self.assertEqual(
+            memory_manager.recall("example")["content"],
+            "Test content",
+        )
+
+        self.inference.assert_not_called()
+
+    def test_memory_without_active_conversation(self):
+        memory_path = (
+            self.manager.repository.db_path.parent
+            / "memories.db"
+        )
+
+        memory_manager = MemoryManager(
+            MemoryRepository(memory_path)
+        )
+
+        router = CommandRouter(
+            self.manager,
+            memory_manager=memory_manager,
+        )
+
+        self.assertIsNone(self.manager.conversation_id)
+
+        router.execute(
+            "/remember general example Test content"
+        )
+
+        result = router.execute("/recall example")
+
+        self.assertIn("Test content", result.output)
+        self.assertIsNone(self.manager.conversation_id)
+
+        self.inference.assert_not_called()
+
+    def test_memory_unavailable(self):
+        result = self.router.execute("/memories")
+
+        self.assertEqual(
+            result.output,
+            "Persistent memory is unavailable.",
+        )
+
+    def test_help_includes_memory_commands(self):
+        memory_path = (
+            self.manager.repository.db_path.parent
+            / "memories.db"
+        )
+
+        memory_manager = MemoryManager(
+            MemoryRepository(memory_path)
+        )
+
+        router = CommandRouter(
+            self.manager,
+            memory_manager=memory_manager,
+        )
+
+        result = router.execute("/help")
+
+        self.assertIn("/new", result.output)
+        self.assertIn("/remember", result.output)
+        self.assertIn("/forget", result.output)
 
 
 if __name__ == "__main__":

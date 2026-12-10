@@ -3,8 +3,10 @@ import sqlite3
 
 from config.settings import load_settings
 from core.conversation import ConversationManager
+from core.memory import MemoryManager
 from interfaces.commands import CommandRouter
 from memory.repository import ConversationRepository
+from memory.persistent import MemoryRepository
 
 
 def main() -> None:
@@ -15,8 +17,20 @@ def main() -> None:
             settings.database_path
         )
 
+        memory_repository = MemoryRepository(
+            settings.memory_database_path
+        )
+
+        memory_manager = MemoryManager(
+            memory_repository
+        )
+
         manager = ConversationManager(repository)
-        router = CommandRouter(manager)
+
+        router = CommandRouter(
+            manager,
+            memory_manager=memory_manager,
+        )
 
     except (OSError, ValueError, RuntimeError,
             sqlite3.Error) as exc:
@@ -25,7 +39,8 @@ def main() -> None:
 
     print("GAIOS — Local AI Interface")
     print(f"Model: {settings.model}")
-    print(f"Database: {settings.database_path}")
+    print(f"Conversation database: {settings.database_path}")
+    print(f"Memory database: {settings.memory_database_path}")
     print("Type /help for available commands.\n")
 
     conversations = manager.list_conversations()

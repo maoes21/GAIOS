@@ -1,7 +1,11 @@
 
-from dataclasses import dataclass
-
 from core.conversation import ConversationManager
+from core.memory import MemoryManager
+from interfaces.command_result import CommandResult
+from interfaces.memory_commands import (
+    MEMORY_HELP_TEXT,
+    MemoryCommandRouter,
+)
 
 
 HELP_TEXT = """
@@ -18,16 +22,20 @@ Available commands:
 """.strip()
 
 
-@dataclass(frozen=True)
-class CommandResult:
-    output: str
-    should_exit: bool = False
-
-
 class CommandRouter:
 
-    def __init__(self, manager: ConversationManager):
+    def __init__(
+        self,
+        manager: ConversationManager,
+        memory_manager: MemoryManager | None = None,
+    ):
         self.manager = manager
+
+        self.memory_router = (
+            MemoryCommandRouter(memory_manager)
+            if memory_manager is not None
+            else None
+        )
 
     def execute(self, text: str) -> CommandResult:
         parts = text.strip().split(maxsplit=1)
@@ -38,8 +46,21 @@ class CommandRouter:
         command = parts[0].lower()
         argument = parts[1].strip() if len(parts) > 1 else ""
 
+        if command in MemoryCommandRouter.COMMANDS:
+            if self.memory_router is None:
+                return CommandResult(
+                    "Persistent memory is unavailable."
+                )
+
+            return self.memory_router.execute(text)
+
         if command == "/help":
-            return CommandResult(HELP_TEXT)
+            if self.memory_router is None:
+                return CommandResult(HELP_TEXT)
+
+            return CommandResult(
+                HELP_TEXT + "\n\n" + MEMORY_HELP_TEXT
+            )
 
         if command == "/exit":
             return CommandResult(
