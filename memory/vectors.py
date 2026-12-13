@@ -7,11 +7,16 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from memory.database_safety import (
+    VECTOR_APPLICATION_ID,
+    get_application_id,
+    get_schema_version,
+    require_empty_database,
+    require_vector_schema,
+)
+
 
 VECTOR_SCHEMA_VERSION = 1
-
-# ASCII identifier: GAIV
-VECTOR_APPLICATION_ID = 0x47414956
 
 
 def encode_vector(vector: list[float]) -> bytes:
@@ -121,43 +126,25 @@ class VectorRepository:
                 yield conn
 
     def _initialize(self):
+
         with self._connection() as conn:
+
             conn.execute("BEGIN IMMEDIATE")
 
-            version = conn.execute(
-                "PRAGMA user_version"
-            ).fetchone()[0]
+            version = get_schema_version(conn)
 
-            application_id = conn.execute(
-                "PRAGMA application_id"
-            ).fetchone()[0]
-
-            tables = {
-                row[0]
-                for row in conn.execute("""
-                    SELECT name
-                    FROM sqlite_master
-                    WHERE type = 'table'
-                    AND name NOT LIKE 'sqlite_%'
-                """)
-            }
+            application_id = get_application_id(conn)
 
             if (
                 version == VECTOR_SCHEMA_VERSION
-                and application_id
-                == VECTOR_APPLICATION_ID
-                and tables == {"memory_vectors"}
+                and application_id == VECTOR_APPLICATION_ID
             ):
+
+                require_vector_schema(conn)
+
                 return
 
-            if (
-                version != 0
-                or application_id != 0
-                or tables
-            ):
-                raise RuntimeError(
-                    "Not a supported vector database"
-                )
+            require_empty_database(conn)
 
             conn.execute("""
                 CREATE TABLE memory_vectors (
@@ -172,6 +159,8 @@ class VectorRepository:
                     )
                 )
             """)
+
+            require_vector_schema(conn)
 
             conn.execute(
                 f"PRAGMA application_id = "

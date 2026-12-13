@@ -4,6 +4,16 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from memory.database_safety import (
+    MEMORY_APPLICATION_ID,
+    DatabaseSafetyError,
+    claim_database,
+    get_schema_version,
+    require_application_id,
+    require_empty_database,
+    require_memory_schema,
+)
+
 
 MEMORY_SCHEMA_VERSION = 1
 
@@ -39,31 +49,37 @@ class MemoryRepository:
                 yield conn
 
     def _initialize(self):
+
         with self._connection() as conn:
+
             conn.execute("BEGIN IMMEDIATE")
 
-            version = conn.execute(
-                "PRAGMA user_version"
-            ).fetchone()[0]
+            version = get_schema_version(conn)
+
+            require_application_id(
+                conn,
+                MEMORY_APPLICATION_ID,
+                allow_legacy=True,
+            )
 
             if version == MEMORY_SCHEMA_VERSION:
+
+                require_memory_schema(conn)
+
+                claim_database(
+                    conn,
+                    MEMORY_APPLICATION_ID,
+                )
+
                 return
 
             if version != 0:
-                raise RuntimeError(
+
+                raise DatabaseSafetyError(
                     f"Unsupported memory schema: {version}"
                 )
 
-            existing_tables = conn.execute("""
-                SELECT name FROM sqlite_master
-                WHERE type = 'table'
-                AND name NOT LIKE 'sqlite_%'
-            """).fetchall()
-
-            if existing_tables:
-                raise RuntimeError(
-                    "Expected an empty memory database"
-                )
+            require_empty_database(conn)
 
             conn.execute("""
                 CREATE TABLE memories (
@@ -86,7 +102,17 @@ class MemoryRepository:
                 ON memories(category)
             """)
 
-            conn.execute("PRAGMA user_version = 1")
+            require_memory_schema(conn)
+
+            claim_database(
+                conn,
+                MEMORY_APPLICATION_ID,
+            )
+
+            conn.execute(
+                f"PRAGMA user_version = "
+                f"{MEMORY_SCHEMA_VERSION}"
+            )
 
     def create_memory(
         self,

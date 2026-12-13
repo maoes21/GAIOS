@@ -3,7 +3,13 @@ import sqlite3
 import time
 
 from contextlib import closing
-from itertools import combinations
+from memory.database_safety import (
+    MEMORY_APPLICATION_ID,
+    get_schema_version,
+    require_application_id,
+    require_memory_schema,
+    validate_database_paths,
+)
 
 from config.settings import load_settings
 from core.embeddings import EmbeddingClient
@@ -17,61 +23,37 @@ from memory.vectors import VectorRepository
 
 
 def validate_paths(settings):
-    paths = [
-        settings.database_path.resolve(),
-        settings.memory_database_path.resolve(),
-        settings.vector_database_path.resolve(),
-    ]
 
-    if len(set(paths)) != len(paths):
-        raise ValueError(
-            "Conversation, memory and vector databases "
-            "must use separate files"
-        )
-
-    for first, second in combinations(paths, 2):
-        if (
-            first.exists()
-            and second.exists()
-            and first.samefile(second)
-        ):
-            raise ValueError(
-                "Database paths refer to the same file"
-            )
+    paths = validate_database_paths(settings)
 
     memory_path = paths[1]
 
     if not memory_path.is_file():
+
         raise ValueError(
             "Memory database does not exist. "
             "Initialize it through GAIOS first."
         )
 
-    # Inspect the source without modifying it.
     uri = memory_path.as_uri() + "?mode=ro"
 
     with closing(
         sqlite3.connect(uri, uri=True)
     ) as conn:
 
-        version = conn.execute(
-            "PRAGMA user_version"
-        ).fetchone()[0]
+        if get_schema_version(conn) != 1:
 
-        tables = {
-            row[0]
-            for row in conn.execute("""
-                SELECT name
-                FROM sqlite_master
-                WHERE type = 'table'
-                AND name NOT LIKE 'sqlite_%'
-            """)
-        }
-
-        if version != 1 or tables != {"memories"}:
             raise RuntimeError(
                 "Unexpected memory database schema"
             )
+
+        require_application_id(
+            conn,
+            MEMORY_APPLICATION_ID,
+            allow_legacy=True,
+        )
+
+        require_memory_schema(conn)
 
 
 def main() -> int:

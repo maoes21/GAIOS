@@ -8,20 +8,14 @@ from core.retrieval import MemoryRetriever
 from interfaces.commands import CommandRouter
 from memory.repository import ConversationRepository
 from memory.persistent import MemoryRepository
+from memory.database_safety import validate_database_paths
 
 
 def main() -> None:
     try:
         settings = load_settings()
 
-        if (
-            settings.database_path.resolve()
-            == settings.memory_database_path.resolve()
-        ):
-            raise ValueError(
-                "Conversation and memory databases "
-                "must use separate files"
-            )
+        validate_database_paths(settings)
 
         repository = ConversationRepository(
             settings.database_path

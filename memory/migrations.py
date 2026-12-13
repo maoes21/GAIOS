@@ -1,44 +1,96 @@
 
 import sqlite3
+
 from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
+
+from memory.database_safety import (
+    CONVERSATION_APPLICATION_ID,
+    LEGACY_CONVERSATION_SCHEMA,
+    DatabaseSafetyError,
+    claim_database,
+    get_application_id,
+    get_schema_version,
+    get_user_objects,
+    require_application_id,
+    require_conversation_schema,
+    require_empty_database,
+    require_schema,
+)
 
 
 SCHEMA_VERSION = 2
 
 
 def migrate_database(db_path: Path) -> None:
-    """Upgrade the database while preserving existing messages."""
+    """Initialize or migrate a recognized conversation database."""
 
     db_path = Path(db_path)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with closing(sqlite3.connect(db_path)) as conn:
+    db_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    with closing(
+        sqlite3.connect(db_path)
+    ) as conn:
+
         conn.execute("PRAGMA foreign_keys = ON")
 
         with conn:
+
             conn.execute("BEGIN IMMEDIATE")
 
-            version = conn.execute(
-                "PRAGMA user_version"
-            ).fetchone()[0]
+            version = get_schema_version(conn)
+
+            require_application_id(
+                conn,
+                CONVERSATION_APPLICATION_ID,
+                allow_legacy=True,
+            )
 
             if version == SCHEMA_VERSION:
+
+                require_conversation_schema(conn)
+
+                claim_database(
+                    conn,
+                    CONVERSATION_APPLICATION_ID,
+                )
+
                 return
 
             if version not in (0, 1):
-                raise RuntimeError(
-                    f"Unsupported schema version: {version}"
+                raise DatabaseSafetyError(
+                    f"Unsupported conversation "
+                    f"schema version: {version}"
                 )
 
-            legacy_exists = conn.execute("""
-                SELECT name FROM sqlite_master
-                WHERE type = 'table'
-                AND name = 'messages'
-            """).fetchone() is not None
+            if get_application_id(conn) != 0:
+                raise DatabaseSafetyError(
+                    "Unexpected identifier on "
+                    "legacy conversation database"
+                )
+
+            objects = get_user_objects(conn)
+
+            legacy_exists = bool(objects)
 
             if legacy_exists:
+
+                require_schema(
+                    conn,
+                    LEGACY_CONVERSATION_SCHEMA,
+                )
+
+            else:
+
+                require_empty_database(conn)
+
+            if legacy_exists:
+
                 conn.execute("""
                     ALTER TABLE messages
                     RENAME TO legacy_messages
@@ -79,7 +131,9 @@ def migrate_database(db_path: Path) -> None:
             """)
 
             if legacy_exists:
+
                 conversation_id = str(uuid4())
+
                 session_id = str(uuid4())
 
                 conn.execute("""
@@ -91,9 +145,15 @@ def migrate_database(db_path: Path) -> None:
                 ))
 
                 conn.execute("""
-                    INSERT INTO sessions (id, conversation_id)
+                    INSERT INTO sessions (
+                        id,
+                        conversation_id
+                    )
                     VALUES (?, ?)
-                """, (session_id, conversation_id))
+                """, (
+                    session_id,
+                    conversation_id,
+                ))
 
                 conn.execute("""
                     INSERT INTO messages (
@@ -113,7 +173,9 @@ def migrate_database(db_path: Path) -> None:
                     ORDER BY id
                 """, (session_id,))
 
-                conn.execute("DROP TABLE legacy_messages")
+                conn.execute(
+                    "DROP TABLE legacy_messages"
+                )
 
             conn.execute("""
                 CREATE INDEX idx_sessions_conversation
@@ -125,4 +187,13 @@ def migrate_database(db_path: Path) -> None:
                 ON messages(session_id)
             """)
 
-            conn.execute("PRAGMA user_version = 2")
+            require_conversation_schema(conn)
+
+            claim_database(
+                conn,
+                CONVERSATION_APPLICATION_ID,
+            )
+
+            conn.execute(
+                f"PRAGMA user_version = {SCHEMA_VERSION}"
+            )
