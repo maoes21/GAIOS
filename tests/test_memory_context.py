@@ -138,7 +138,16 @@ class TestMemoryContext(unittest.TestCase):
 
         self.assertIn("memory_id", memory)
         self.assertIn("updated_at", memory)
-        self.assertIn("relevance_score", memory)
+        self.assertNotIn("relevance_score", memory)
+
+        self.assertEqual(
+            memory["retrieval"],
+            {
+                "methods": ["lexical"],
+                "ranking_method": "keyword_overlap",
+                "rank": 1,
+            },
+        )
 
     def test_cross_conversation_memory(self):
         self.manager.new_conversation(
