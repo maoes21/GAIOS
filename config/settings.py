@@ -29,15 +29,16 @@ class Settings:
     embedding_model: str = "nomic-embed-text"
     embedding_timeout: int = 60
 
+    vector_database_path: Path = Path(
+        r"E:\GAIOS-Data\Memory\memory_vectors.db"
+    )
+
 
 def load_settings() -> Settings:
     thinking = os.getenv(
-        "GAIOS_THINKING",
-        "false",
+        "GAIOS_THINKING", "false"
     ).strip().lower() in (
-        "true",
-        "1",
-        "yes",
+        "true", "1", "yes"
     )
 
     timeout = int(
@@ -50,10 +51,7 @@ def load_settings() -> Settings:
         )
 
     embedding_timeout = int(
-        os.getenv(
-            "GAIOS_EMBEDDING_TIMEOUT",
-            "60",
-        )
+        os.getenv("GAIOS_EMBEDDING_TIMEOUT", "60")
     )
 
     if embedding_timeout <= 0:
@@ -68,8 +66,7 @@ def load_settings() -> Settings:
         ),
 
         model=os.getenv(
-            "GAIOS_MODEL",
-            "qwen3.5:4b",
+            "GAIOS_MODEL", "qwen3.5:4b"
         ),
 
         thinking=thinking,
@@ -100,4 +97,11 @@ def load_settings() -> Settings:
         ),
 
         embedding_timeout=embedding_timeout,
+
+        vector_database_path=Path(
+            os.getenv(
+                "GAIOS_VECTOR_DATABASE_PATH",
+                r"E:\GAIOS-Data\Memory\memory_vectors.db",
+            )
+        ),
     )
