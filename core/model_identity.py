@@ -3,18 +3,45 @@ import json
 import re
 
 from urllib.error import URLError
-from urllib.parse import urlsplit, urlunsplit
-from urllib.request import urlopen
+
+from urllib.parse import (
+    urlsplit,
+    urlunsplit,
+)
 
 from config.settings import Settings
+
 from core.embeddings import EmbeddingError
+
+from core.embedding_transport import (
+    EmbeddingEndpointError,
+    validate_embedding_endpoint,
+    urlopen,
+)
 
 
 def get_embedding_model_identity(
     settings: Settings,
 ) -> str:
 
-    endpoint = urlsplit(settings.embedding_url)
+    try:
+
+        validated_url = validate_embedding_endpoint(
+            settings.embedding_url,
+            allow_external=(
+                settings.allow_external_embeddings
+            ),
+        )
+
+    except EmbeddingEndpointError as exc:
+
+        raise EmbeddingError(
+            "Embedding endpoint rejected by security policy"
+        ) from exc
+
+    endpoint = urlsplit(
+        validated_url
+    )
 
     if endpoint.path != "/api/embed":
         raise EmbeddingError(
@@ -31,13 +58,19 @@ def get_embedding_model_identity(
     ))
 
     try:
+
         with urlopen(
             tags_url,
             timeout=settings.embedding_timeout,
+            allow_external=(
+                settings.allow_external_embeddings
+            ),
         ) as response:
+
             result = json.load(response)
 
     except (URLError, OSError, ValueError) as exc:
+
         raise EmbeddingError(
             "Cannot retrieve embedding model identity"
         ) from exc
@@ -57,9 +90,11 @@ def get_embedding_model_identity(
     name = settings.embedding_model
 
     if ":" not in name.rsplit("/", 1)[-1]:
+
         name += ":latest"
 
     for model in models:
+
         if not isinstance(model, dict):
             continue
 
@@ -72,7 +107,8 @@ def get_embedding_model_identity(
             break
 
         if not re.fullmatch(
-            r"[0-9a-fA-F]{64}", digest
+            r"[0-9a-fA-F]{64}",
+            digest,
         ):
             break
 

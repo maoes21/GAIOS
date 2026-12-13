@@ -3,9 +3,15 @@ import json
 import math
 
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from config.settings import Settings, load_settings
+
+from core.embedding_transport import (
+    EmbeddingEndpointError,
+    validate_embedding_endpoint,
+    urlopen,
+)
 
 
 class EmbeddingError(RuntimeError):
@@ -39,6 +45,21 @@ class EmbeddingClient:
                 "Embedding inputs must be nonempty strings"
             )
 
+        try:
+
+            endpoint = validate_embedding_endpoint(
+                self.settings.embedding_url,
+                allow_external=(
+                    self.settings.allow_external_embeddings
+                ),
+            )
+
+        except EmbeddingEndpointError as exc:
+
+            raise EmbeddingError(
+                "Embedding endpoint rejected by security policy"
+            ) from exc
+
         payload = {
             "model": self.settings.embedding_model,
             "input": [
@@ -49,7 +70,7 @@ class EmbeddingClient:
         }
 
         request = Request(
-            self.settings.embedding_url,
+            endpoint,
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
@@ -58,29 +79,43 @@ class EmbeddingClient:
         )
 
         try:
+
             with urlopen(
                 request,
                 timeout=self.settings.embedding_timeout,
+                allow_external=(
+                    self.settings.allow_external_embeddings
+                ),
             ) as response:
 
                 result = json.load(response)
 
         except HTTPError as exc:
+
             raise EmbeddingError(
                 f"Ollama returned HTTP {exc.code}"
             ) from exc
 
         except URLError as exc:
+
             raise EmbeddingError(
                 "Cannot connect to Ollama embedding API"
             ) from exc
 
         except TimeoutError as exc:
+
             raise EmbeddingError(
                 "Embedding request timed out"
             ) from exc
 
+        except EmbeddingEndpointError as exc:
+
+            raise EmbeddingError(
+                "Embedding endpoint rejected by security policy"
+            ) from exc
+
         except (ValueError, UnicodeError) as exc:
+
             raise EmbeddingError(
                 "Invalid embedding API response"
             ) from exc
@@ -114,15 +149,18 @@ class EmbeddingClient:
             )
 
         validated = []
+
         dimensions = None
 
         for vector in vectors:
+
             if not isinstance(vector, list) or not vector:
                 raise EmbeddingError(
                     "Embedding vector cannot be empty"
                 )
 
             if dimensions is None:
+
                 dimensions = len(vector)
 
             if len(vector) != dimensions:
@@ -139,12 +177,14 @@ class EmbeddingClient:
                 )
 
             try:
+
                 values = [
                     float(value)
                     for value in vector
                 ]
 
             except (ValueError, OverflowError) as exc:
+
                 raise EmbeddingError(
                     "Invalid embedding values"
                 ) from exc
@@ -158,8 +198,7 @@ class EmbeddingClient:
                 )
 
             if not any(
-                value != 0.0
-                for value in values
+                value != 0.0 for value in values
             ):
                 raise EmbeddingError(
                     "Embedding vector cannot be zero"
