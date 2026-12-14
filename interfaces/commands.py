@@ -1,7 +1,10 @@
 
 from core.conversation import ConversationManager
 from core.memory import MemoryManager
+from core.retrieval_service import RetrievalService
+
 from interfaces.command_result import CommandResult
+
 from interfaces.memory_commands import (
     MEMORY_HELP_TEXT,
     MemoryCommandRouter,
@@ -18,6 +21,7 @@ Available commands:
 /status            Show active conversation
 /history           Display conversation history
 /evidence <query>  Search original user messages
+/retrieval-status  Show latest retrieval diagnostics
 /exit              Close GAIOS
 """.strip()
 
@@ -28,8 +32,41 @@ class CommandRouter:
         self,
         manager: ConversationManager,
         memory_manager: MemoryManager | None = None,
+        retrieval_service: RetrievalService | None = None,
     ):
+
         self.manager = manager
+
+        self.retrieval_service = retrieval_service
+
+        if retrieval_service is not None:
+
+            if (
+                manager.memory_retriever
+                is not retrieval_service
+            ):
+
+                raise ValueError(
+                    "Conversation Manager and Command "
+                    "Router must share the same "
+                    "retrieval service"
+                )
+
+            if memory_manager is None:
+
+                memory_manager = (
+                    retrieval_service.manager
+                )
+
+            elif (
+                memory_manager
+                is not retrieval_service.manager
+            ):
+
+                raise ValueError(
+                    "Memory commands and retrieval "
+                    "must share the same Memory Manager"
+                )
 
         self.memory_router = (
             MemoryCommandRouter(memory_manager)
@@ -37,17 +74,77 @@ class CommandRouter:
             else None
         )
 
+    def _retrieval_status(self) -> CommandResult:
+
+        if self.retrieval_service is None:
+
+            return CommandResult(
+                "Retrieval diagnostics are unavailable."
+            )
+
+        diagnostics = (
+            self.retrieval_service.last_diagnostics
+        )
+
+        methods = (
+            ", ".join(
+                diagnostics.retrieval_methods
+            )
+            or "None"
+        )
+
+        fallback = (
+            "Yes"
+            if diagnostics.fallback_used
+            else "No"
+        )
+
+        lines = [
+            f"Retrieval mode: "
+            f"{diagnostics.configured_mode}",
+
+            f"Last status: "
+            f"{diagnostics.status}",
+
+            f"Returned memories: "
+            f"{diagnostics.result_count}",
+
+            f"Retrieval methods: "
+            f"{methods}",
+
+            f"Elapsed time: "
+            f"{diagnostics.elapsed_seconds:.3f}s",
+
+            f"Fallback used: "
+            f"{fallback}",
+
+            f"Error code: "
+            f"{diagnostics.error_code or 'None'}",
+        ]
+
+        return CommandResult(
+            "\n".join(lines)
+        )
+
     def execute(self, text: str) -> CommandResult:
+
         parts = text.strip().split(maxsplit=1)
 
         if not parts:
             return CommandResult("")
 
         command = parts[0].lower()
-        argument = parts[1].strip() if len(parts) > 1 else ""
+
+        argument = (
+            parts[1].strip()
+            if len(parts) > 1
+            else ""
+        )
 
         if command in MemoryCommandRouter.COMMANDS:
+
             if self.memory_router is None:
+
                 return CommandResult(
                     "Persistent memory is unavailable."
                 )
@@ -55,6 +152,7 @@ class CommandRouter:
             return self.memory_router.execute(text)
 
         if command == "/help":
+
             if self.memory_router is None:
                 return CommandResult(HELP_TEXT)
 
@@ -62,14 +160,27 @@ class CommandRouter:
                 HELP_TEXT + "\n\n" + MEMORY_HELP_TEXT
             )
 
+        if command == "/retrieval-status":
+
+            if argument:
+
+                return CommandResult(
+                    "Usage: /retrieval-status"
+                )
+
+            return self._retrieval_status()
+
         if command == "/exit":
+
             return CommandResult(
                 "Goodbye.",
                 should_exit=True,
             )
 
         if command == "/new":
+
             if not argument:
+
                 return CommandResult(
                     "Usage: /new <title>"
                 )
@@ -84,11 +195,13 @@ class CommandRouter:
             )
 
         if command == "/list":
+
             conversations = (
                 self.manager.list_conversations()
             )
 
             if not conversations:
+
                 return CommandResult(
                     "No conversations found."
                 )
@@ -96,6 +209,7 @@ class CommandRouter:
             lines = ["Stored conversations:"]
 
             for conversation in conversations:
+
                 active = (
                     " [active]"
                     if conversation["id"]
@@ -108,10 +222,14 @@ class CommandRouter:
                     f"{conversation['title']}{active}"
                 )
 
-            return CommandResult("\n".join(lines))
+            return CommandResult(
+                "\n".join(lines)
+            )
 
         if command == "/resume":
+
             if not argument:
+
                 return CommandResult(
                     "Usage: /resume <id>"
                 )
@@ -127,11 +245,13 @@ class CommandRouter:
             ]
 
             if not matches:
+
                 return CommandResult(
                     "Conversation not found."
                 )
 
             if len(matches) > 1:
+
                 return CommandResult(
                     "Ambiguous ID. Use a longer ID."
                 )
@@ -147,7 +267,9 @@ class CommandRouter:
             )
 
         if command == "/status":
+
             if self.manager.conversation_id is None:
+
                 return CommandResult(
                     "No active conversation."
                 )
@@ -159,7 +281,9 @@ class CommandRouter:
             )
 
         if command == "/history":
+
             if self.manager.conversation_id is None:
+
                 return CommandResult(
                     "No active conversation."
                 )
@@ -167,6 +291,7 @@ class CommandRouter:
             history = self.manager.get_history()
 
             if not history:
+
                 return CommandResult(
                     "Conversation is empty."
                 )
@@ -174,6 +299,7 @@ class CommandRouter:
             lines = []
 
             for message in history:
+
                 lines.append(
                     f"[Message {message['id']} | "
                     f"{message['created_at']}]\n"
@@ -182,15 +308,20 @@ class CommandRouter:
                     f"{message['content']}"
                 )
 
-            return CommandResult("\n\n".join(lines))
+            return CommandResult(
+                "\n\n".join(lines)
+            )
 
         if command == "/evidence":
+
             if not argument:
+
                 return CommandResult(
                     "Usage: /evidence <query>"
                 )
 
             if self.manager.conversation_id is None:
+
                 return CommandResult(
                     "No active conversation."
                 )
@@ -200,6 +331,7 @@ class CommandRouter:
             )
 
             if not evidence:
+
                 return CommandResult(
                     "No matching user messages found."
                 )
@@ -207,6 +339,7 @@ class CommandRouter:
             lines = ["Original user statements:"]
 
             for message in evidence:
+
                 lines.append(
                     f"[Message {message['id']} | "
                     f"{message['created_at']}]\n"
@@ -214,7 +347,9 @@ class CommandRouter:
                     f"{message['content']}"
                 )
 
-            return CommandResult("\n\n".join(lines))
+            return CommandResult(
+                "\n\n".join(lines)
+            )
 
         return CommandResult(
             "Unknown command. Type /help."

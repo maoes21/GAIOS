@@ -4,6 +4,7 @@ from collections.abc import Callable
 from core.context import ContextBuilder
 from core.llm import chat
 from core.retrieval import MemoryRetriever
+from core.retrieval_service import RetrievalService
 from memory.repository import ConversationRepository
 
 
@@ -14,7 +15,9 @@ class ConversationManager:
         repository: ConversationRepository,
         inference: Callable = chat,
         context_builder: ContextBuilder | None = None,
-        memory_retriever: MemoryRetriever | None = None,
+        memory_retriever: (
+            MemoryRetriever | RetrievalService | None
+        ) = None,
     ):
         self.repository = repository
         self.inference = inference
