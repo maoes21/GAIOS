@@ -22,6 +22,7 @@ Available commands:
 /history           Display conversation history
 /evidence <query>  Search original user messages
 /retrieval-status  Show latest retrieval diagnostics
+/performance       Show latest request performance
 /exit              Close GAIOS
 """.strip()
 
@@ -126,6 +127,105 @@ class CommandRouter:
             "\n".join(lines)
         )
 
+    def _performance_status(self) -> CommandResult:
+
+        metrics = self.manager.last_performance
+
+        def seconds(value):
+
+            if value is None:
+                return "Unavailable"
+
+            return f"{value:.6f}s"
+
+        def count(value):
+
+            if value is None:
+                return "Unavailable"
+
+            return str(value)
+
+        def throughput(value):
+
+            if value is None:
+                return "Unavailable"
+
+            return f"{value:.2f} tokens/s"
+
+        lines = [
+            "Request performance:",
+
+            f"Status: {metrics.status}",
+
+            f"Total: "
+            f"{seconds(metrics.total_seconds)}",
+
+            f"Retrieval: "
+            f"{seconds(metrics.retrieval_seconds)}",
+
+            f"History loading: "
+            f"{seconds(metrics.history_seconds)}",
+
+            f"Context construction: "
+            f"{seconds(metrics.context_seconds)}",
+
+            f"Inference: "
+            f"{seconds(metrics.inference_seconds)}",
+
+            f"Persistence: "
+            f"{seconds(metrics.persistence_seconds)}",
+
+            f"Application overhead: "
+            f"{seconds(metrics.application_overhead_seconds)}",
+
+            f"Error code: "
+            f"{metrics.error_code or 'None'}",
+        ]
+
+        native = metrics.inference_metrics
+
+        lines.append("")
+        lines.append("Inference provider metrics:")
+
+        if native is None:
+
+            lines.append("Unavailable")
+
+        else:
+
+            lines.extend([
+                f"Provider wall time: "
+                f"{seconds(native.wall_seconds)}",
+
+                f"Provider total: "
+                f"{seconds(native.total_seconds)}",
+
+                f"Model loading: "
+                f"{seconds(native.load_seconds)}",
+
+                f"Prompt evaluation: "
+                f"{seconds(native.prompt_eval_seconds)}",
+
+                f"Generation: "
+                f"{seconds(native.generation_seconds)}",
+
+                f"Prompt tokens: "
+                f"{count(native.prompt_tokens)}",
+
+                f"Generated tokens: "
+                f"{count(native.generated_tokens)}",
+
+                f"Prompt throughput: "
+                f"{throughput(native.prompt_tokens_per_second)}",
+
+                f"Generation throughput: "
+                f"{throughput(native.generation_tokens_per_second)}",
+            ])
+
+        return CommandResult(
+            "\n".join(lines)
+        )
+
     def execute(self, text: str) -> CommandResult:
 
         parts = text.strip().split(maxsplit=1)
@@ -169,6 +269,16 @@ class CommandRouter:
                 )
 
             return self._retrieval_status()
+
+        if command == "/performance":
+
+            if argument:
+
+                return CommandResult(
+                    "Usage: /performance"
+                )
+
+            return self._performance_status()
 
         if command == "/exit":
 

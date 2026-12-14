@@ -1,10 +1,21 @@
 
 from collections.abc import Callable
 
+from time import perf_counter
+
 from core.context import ContextBuilder
-from core.llm import chat
+
+from core.llm import chat_with_metrics
+
+from core.performance import (
+    InferenceResult,
+    RequestMetrics,
+)
+
 from core.retrieval import MemoryRetriever
+
 from core.retrieval_service import RetrievalService
+
 from memory.repository import ConversationRepository
 
 
@@ -13,13 +24,18 @@ class ConversationManager:
     def __init__(
         self,
         repository: ConversationRepository,
-        inference: Callable = chat,
+
+        inference: Callable = chat_with_metrics,
+
         context_builder: ContextBuilder | None = None,
+
         memory_retriever: (
             MemoryRetriever | RetrievalService | None
         ) = None,
     ):
+
         self.repository = repository
+
         self.inference = inference
 
         self.context_builder = (
@@ -29,14 +45,30 @@ class ConversationManager:
         self.memory_retriever = memory_retriever
 
         self.conversation_id: str | None = None
+
         self.session_id: str | None = None
 
-    def new_conversation(self, title: str) -> str:
+        self._last_performance = RequestMetrics()
+
+    @property
+    def last_performance(self) -> RequestMetrics:
+
+        return self._last_performance
+
+    def new_conversation(
+        self,
+        title: str,
+    ) -> str:
+
         conversation_id = (
-            self.repository.create_conversation(title)
+            self.repository.create_conversation(
+                title
+            )
         )
 
-        self.resume_conversation(conversation_id)
+        self.resume_conversation(
+            conversation_id
+        )
 
         return conversation_id
 
@@ -50,13 +82,17 @@ class ConversationManager:
         )
 
         self.conversation_id = conversation_id
+
         self.session_id = session_id
 
     def list_conversations(self) -> list[dict]:
+
         return self.repository.list_conversations()
 
     def get_history(self) -> list[dict]:
+
         if self.conversation_id is None:
+
             raise RuntimeError(
                 "No active conversation"
             )
@@ -75,41 +111,167 @@ class ConversationManager:
             query,
         )
 
-    def send_message(self, content: str) -> str:
-        if (
-            self.conversation_id is None
-            or self.session_id is None
+    def send_message(
+        self,
+        content: str,
+    ) -> str:
+
+        started = perf_counter()
+
+        durations = {
+            "retrieval_seconds": None,
+            "history_seconds": None,
+            "context_seconds": None,
+            "inference_seconds": None,
+            "persistence_seconds": None,
+        }
+
+        inference_metrics = None
+
+        error_code = "validation_failed"
+
+        status = "failed"
+
+        def measure(
+            field: str,
+            operation: Callable,
         ):
-            raise RuntimeError(
-                "No active conversation"
+
+            stage_started = perf_counter()
+
+            try:
+                return operation()
+
+            finally:
+
+                durations[field] = (
+                    perf_counter() - stage_started
+                )
+
+        try:
+
+            if (
+                self.conversation_id is None
+                or self.session_id is None
+            ):
+
+                raise RuntimeError(
+                    "No active conversation"
+                )
+
+            content = content.strip()
+
+            if not content:
+
+                raise ValueError(
+                    "Message cannot be empty"
+                )
+
+            error_code = "retrieval_failed"
+
+            if self.memory_retriever is not None:
+
+                memories = measure(
+                    "retrieval_seconds",
+
+                    lambda: (
+                        self.memory_retriever.retrieve(
+                            content
+                        )
+                    ),
+                )
+
+            else:
+
+                memories = []
+
+            error_code = "history_failed"
+
+            history = measure(
+                "history_seconds",
+                self.get_history,
             )
 
-        content = content.strip()
+            error_code = "context_failed"
 
-        if not content:
-            raise ValueError(
-                "Message cannot be empty"
+            messages = measure(
+                "context_seconds",
+
+                lambda: self.context_builder.build(
+                    history=history,
+
+                    current_session_id=(
+                        self.session_id
+                    ),
+
+                    user_input=content,
+
+                    memories=memories,
+                ),
             )
 
-        memories = (
-            self.memory_retriever.retrieve(content)
-            if self.memory_retriever is not None
-            else []
-        )
+            error_code = "inference_failed"
 
-        messages = self.context_builder.build(
-            history=self.get_history(),
-            current_session_id=self.session_id,
-            user_input=content,
-            memories=memories,
-        )
+            result = measure(
+                "inference_seconds",
 
-        answer = self.inference(messages)
+                lambda: self.inference(
+                    messages
+                ),
+            )
 
-        self.repository.add_exchange(
-            self.session_id,
-            content,
-            answer,
-        )
+            if isinstance(result, InferenceResult):
 
-        return answer
+                answer = result.content
+
+                inference_metrics = result.metrics
+
+            elif isinstance(result, str):
+
+                answer = result
+
+            else:
+
+                raise TypeError(
+                    "Unsupported inference result"
+                )
+
+            if not isinstance(answer, str):
+
+                raise TypeError(
+                    "Inference content must be a string"
+                )
+
+            error_code = "persistence_failed"
+
+            measure(
+                "persistence_seconds",
+
+                lambda: self.repository.add_exchange(
+                    self.session_id,
+                    content,
+                    answer,
+                ),
+            )
+
+            status = "success"
+
+            error_code = None
+
+            return answer
+
+        finally:
+
+            self._last_performance = RequestMetrics(
+                status=status,
+
+                total_seconds=(
+                    perf_counter() - started
+                ),
+
+                inference_metrics=inference_metrics,
+
+                error_code=error_code,
+
+                **durations,
+            )
