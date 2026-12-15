@@ -10,6 +10,33 @@ from core.vector_sync import VectorSynchronizer
 
 
 @dataclass(frozen=True)
+class SemanticDiscoveryPolicy:
+    """
+    Controls the size of the semantic candidate pool.
+
+    Discovery does not apply a minimum similarity
+    threshold. Discovered candidates are not necessarily
+    relevant or sufficient evidence.
+    """
+
+    max_candidates: int = 20
+
+    def __post_init__(self):
+
+        if type(self.max_candidates) is not int:
+
+            raise TypeError(
+                "Maximum candidates must be an integer"
+            )
+
+        if self.max_candidates <= 0:
+
+            raise ValueError(
+                "Maximum candidates must be positive"
+            )
+
+
+@dataclass(frozen=True)
 class SemanticRetrievalPolicy:
 
     max_memories: int = 10
@@ -64,10 +91,50 @@ class SemanticRetriever:
             policy or SemanticRetrievalPolicy()
         )
 
-    def retrieve(
+    def discover(
+        self,
+        query: str,
+        policy: SemanticDiscoveryPolicy | None = None,
+    ) -> list[dict]:
+        """
+        Discover ranked semantic candidates without
+        applying an acceptance threshold.
+
+        Candidates are snapshots of authoritative
+        memory records at discovery time.
+
+        A candidate's presence in this result does not
+        establish relevance, factual correctness,
+        evidence sufficiency or authorization.
+        """
+
+        if policy is None:
+
+            policy = SemanticDiscoveryPolicy()
+
+        if not isinstance(
+            policy,
+            SemanticDiscoveryPolicy,
+        ):
+
+            raise TypeError(
+                "Expected SemanticDiscoveryPolicy"
+            )
+
+        ranked = self._rank_candidates(query)
+
+        return ranked[:policy.max_candidates]
+
+    def _rank_candidates(
         self,
         query: str,
     ) -> list[dict]:
+        """
+        Calculate and rank valid semantic candidates.
+
+        This method deliberately performs no acceptance
+        filtering.
+        """
 
         query = query.strip()
 
@@ -153,15 +220,10 @@ class SemanticRetriever:
                 record.vector,
             )
 
-            if (
-                similarity
-                >= self.policy.min_similarity
-            ):
-
-                ranked.append({
-                    **memory,
-                    "semantic_score": similarity,
-                })
+            ranked.append({
+                **memory,
+                "semantic_score": similarity,
+            })
 
         ranked.sort(
             key=lambda memory: (
@@ -170,6 +232,70 @@ class SemanticRetriever:
             )
         )
 
-        return ranked[
-            :self.policy.max_memories
+        return ranked
+
+    def accept_candidates(
+        self,
+        candidates: list[dict],
+        policy: SemanticRetrievalPolicy | None = None,
+    ) -> list[dict]:
+        """
+        Apply threshold-based acceptance to an existing
+        candidate pool without performing inference,
+        embedding or database operations.
+
+        This operation assumes candidates originate
+        from a trusted internal discovery operation.
+
+        It does not revalidate candidate freshness.
+        """
+
+        if policy is None:
+
+            policy = self.policy
+
+        if not isinstance(
+            policy,
+            SemanticRetrievalPolicy,
+        ):
+
+            raise TypeError(
+                "Expected SemanticRetrievalPolicy"
+            )
+
+        accepted = [
+            dict(candidate)
+            for candidate in candidates
+            if (
+                candidate["semantic_score"]
+                >= policy.min_similarity
+            )
         ]
+
+        accepted.sort(
+            key=lambda memory: (
+                -memory["semantic_score"],
+                memory["key"],
+            )
+        )
+
+        return accepted[:policy.max_memories]
+
+    def retrieve(
+        self,
+        query: str,
+    ) -> list[dict]:
+        """
+        Preserve the existing production retrieval
+        behavior by discovering and accepting candidates
+        using the configured production policy.
+        """
+
+        candidates = self.discover(
+            query,
+            SemanticDiscoveryPolicy(
+                max_candidates=self.policy.max_memories
+            ),
+        )
+
+        return self.accept_candidates(candidates)
