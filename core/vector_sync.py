@@ -1,7 +1,4 @@
 
-import hashlib
-import json
-
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -9,43 +6,43 @@ from core.embeddings import (
     EmbeddingClient,
     EmbeddingError,
 )
+
 from core.memory import MemoryManager
+
+from core.memory_representation import (
+    MemoryRepresentation,
+    PRODUCTION_REPRESENTATION,
+    PRODUCTION_REPRESENTATION_VERSION,
+)
+
 from memory.vectors import (
     VectorRecord,
     VectorRepository,
 )
 
 
-DOCUMENT_FORMAT_VERSION = "memory-document-v1"
+DOCUMENT_FORMAT_VERSION = (
+    PRODUCTION_REPRESENTATION_VERSION
+)
 
 
 def memory_document(memory: dict) -> str:
-    return json.dumps(
-        {
-            "key": memory["key"],
-            "category": memory["category"],
-            "content": memory["content"],
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
+
+    return PRODUCTION_REPRESENTATION.render(
+        memory
     )
 
 
 def memory_fingerprint(memory: dict) -> str:
-    prepared = (
-        DOCUMENT_FORMAT_VERSION
-        + "\n"
-        + memory_document(memory)
-    )
 
-    return hashlib.sha256(
-        prepared.encode("utf-8")
-    ).hexdigest()
+    return PRODUCTION_REPRESENTATION.fingerprint(
+        memory
+    )
 
 
 @dataclass(frozen=True)
 class SyncResult:
+
     total: int
     generated: int
     reused: int
@@ -62,10 +59,25 @@ class VectorSynchronizer:
         embedding_client: EmbeddingClient,
         identity_provider: Callable[[], str],
         batch_size: int = 16,
+        *,
+        representation: MemoryRepresentation = (
+            PRODUCTION_REPRESENTATION
+        ),
     ):
+
         if batch_size <= 0:
+
             raise ValueError(
                 "Batch size must be positive"
+            )
+
+        if not isinstance(
+            representation,
+            MemoryRepresentation,
+        ):
+
+            raise TypeError(
+                "Invalid memory representation"
             )
 
         self.memory_manager = memory_manager
@@ -74,14 +86,28 @@ class VectorSynchronizer:
         self.identity_provider = identity_provider
         self.batch_size = batch_size
 
-    @staticmethod
-    def _snapshot(memories: list[dict]) -> dict:
+        self._representation = representation
+
+    @property
+    def representation(self) -> MemoryRepresentation:
+
+        return self._representation
+
+    def fingerprint(self, memory: dict) -> str:
+
+        return self.representation.fingerprint(
+            memory
+        )
+
+    def _snapshot(self, memories: list[dict]) -> dict:
+
         return {
-            memory["id"]: memory_fingerprint(memory)
+            memory["id"]: self.fingerprint(memory)
             for memory in memories
         }
 
     def synchronize(self) -> SyncResult:
+
         memories = self.memory_manager.list_memories()
 
         snapshot = self._snapshot(memories)
@@ -97,7 +123,9 @@ class VectorSynchronizer:
         )
 
         if not memories:
+
             if existing:
+
                 self.vector_repository.replace_all([])
 
             return SyncResult(
@@ -114,6 +142,7 @@ class VectorSynchronizer:
         pending = []
 
         for memory in memories:
+
             memory_id = memory["id"]
 
             fingerprint = snapshot[memory_id]
@@ -126,16 +155,21 @@ class VectorSynchronizer:
                 and previous.model_identity
                 == model_identity
             ):
+
                 records.append(previous)
 
             else:
+
                 pending.append(memory)
 
         reused = len(records)
 
         for start in range(
-            0, len(pending), self.batch_size
+            0,
+            len(pending),
+            self.batch_size,
         ):
+
             batch = pending[
                 start:start + self.batch_size
             ]
@@ -143,18 +177,20 @@ class VectorSynchronizer:
             vectors = (
                 self.embedding_client.embed_documents(
                     [
-                        memory_document(memory)
+                        self.representation.render(memory)
                         for memory in batch
                     ]
                 )
             )
 
             if len(vectors) != len(batch):
+
                 raise EmbeddingError(
                     "Unexpected embedding batch size"
                 )
 
             for memory, vector in zip(batch, vectors):
+
                 records.append(
                     VectorRecord(
                         memory_id=memory["id"],
@@ -170,11 +206,13 @@ class VectorSynchronizer:
         }
 
         if len(dimensions) != 1:
+
             raise EmbeddingError(
                 "Inconsistent synchronized dimensions"
             )
 
         if self.identity_provider() != model_identity:
+
             raise EmbeddingError(
                 "Embedding model changed during "
                 "synchronization"
@@ -185,12 +223,14 @@ class VectorSynchronizer:
         )
 
         if current_snapshot != snapshot:
+
             raise RuntimeError(
                 "Memories changed during synchronization. "
                 "Run synchronization again."
             )
 
         if pending or removed:
+
             self.vector_repository.replace_all(
                 records
             )
