@@ -1,12 +1,14 @@
 
 import json
 
+from functools import partial
 from time import perf_counter
+from typing import Callable
 
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from config.settings import load_settings
+from config.settings import Settings, load_settings
 
 from core.performance import (
     InferenceMetrics,
@@ -123,13 +125,56 @@ Instruction and data separation:
 """
 
 
+InferenceCallable = Callable[
+    [list[dict[str, str]]],
+    InferenceResult,
+]
+
+
+def resolve_system_prompt(
+    system_prompt: str | None = None,
+) -> str:
+
+    if system_prompt is None:
+        return SYSTEM_PROMPT
+
+    if not isinstance(system_prompt, str):
+
+        raise TypeError(
+            "System prompt must be a string"
+        )
+
+    if not system_prompt.strip():
+
+        raise ValueError(
+            "System prompt must not be empty"
+        )
+
+    return system_prompt
+
+
 def chat_with_metrics(
     messages: list[dict[str, str]],
+    *,
+    settings: Settings | None = None,
+    system_prompt: str | None = None,
 ) -> InferenceResult:
 
     started = perf_counter()
 
-    settings = load_settings()
+    if settings is None:
+
+        settings = load_settings()
+
+    elif not isinstance(settings, Settings):
+
+        raise TypeError(
+            "Inference settings must be a Settings instance"
+        )
+
+    resolved_prompt = resolve_system_prompt(
+        system_prompt
+    )
 
     payload = {
         "model": settings.model,
@@ -137,7 +182,7 @@ def chat_with_metrics(
         "messages": [
             {
                 "role": "system",
-                "content": SYSTEM_PROMPT,
+                "content": resolved_prompt,
             },
             *messages,
         ],
@@ -216,6 +261,29 @@ def chat_with_metrics(
     return InferenceResult(
         content=content,
         metrics=metrics,
+    )
+
+
+def create_inference(
+    settings: Settings,
+    *,
+    system_prompt: str | None = None,
+) -> InferenceCallable:
+
+    if not isinstance(settings, Settings):
+
+        raise TypeError(
+            "Inference settings must be a Settings instance"
+        )
+
+    resolved_prompt = resolve_system_prompt(
+        system_prompt
+    )
+
+    return partial(
+        chat_with_metrics,
+        settings=settings,
+        system_prompt=resolved_prompt,
     )
 
 
