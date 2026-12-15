@@ -2,13 +2,10 @@
 import tempfile
 
 from dataclasses import replace
-
 from pathlib import Path
 
 from core.conversation import ConversationManager
-
 from core.llm import chat_with_metrics
-
 from core.retrieval_factory import (
     create_retrieval_service,
 )
@@ -41,6 +38,7 @@ def run_case(
     settings,
     inference=chat_with_metrics,
     service_factory=create_retrieval_service,
+    context_builder_factory=ObservedContextBuilder,
 ):
 
     result = {
@@ -65,13 +63,9 @@ def run_case(
     }
 
     manager = None
-
     observer = None
-
     builder = None
-
     service = None
-
     before = None
 
     stage = "initialization_failed"
@@ -124,7 +118,7 @@ def run_case(
                 service
             )
 
-            builder = ObservedContextBuilder()
+            builder = context_builder_factory()
 
             manager = ConversationManager(
                 repository,
@@ -282,6 +276,7 @@ def run_benchmark(
     inference=chat_with_metrics,
     service_factory=create_retrieval_service,
     progress=None,
+    context_builder_factory=ObservedContextBuilder,
 ):
 
     if not cases:
@@ -299,6 +294,9 @@ def run_benchmark(
             settings=settings,
             inference=inference,
             service_factory=service_factory,
+            context_builder_factory=(
+                context_builder_factory
+            ),
         )
 
         results.append(result)
