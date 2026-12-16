@@ -33,7 +33,7 @@ from benchmarks.retrieval.schedule import (
 )
 
 
-RUNNER_VERSION = "1.0.0"
+RUNNER_VERSION = "1.1.0"
 
 FROZEN_DATASET_FINGERPRINT = (
     "6a06ffaede3b523c71549b2efa2b248a6796493af880c214336137627bb45df0"
@@ -142,20 +142,132 @@ def execute_observation(
 
     if configuration.assessor is not None:
 
-        assessment = execute_assessment(
-            assessors[configuration.assessor],
-            dataset,
-            case,
-            result["final_keys"],
-        )
+        if not successful_result(result):
 
-        result["sufficiency"] = assessment
+            return result
 
-        if assessment["status"] != "success":
+        try:
 
-            result["status"] = "degraded"
+            assessment = execute_assessment(
+                assessors[configuration.assessor],
+                dataset,
+                case,
+                result["final_keys"],
+            )
+
+        except Exception as exc:
+
+            result["assessment_error_type"] = (
+                type(exc).__name__
+            )
+
+        else:
+
+            result["sufficiency"] = assessment
 
     return result
+
+
+def component_statuses(stage, result):
+
+    if stage == "B4":
+
+        return (
+            "not_applicable",
+            (
+                "failed"
+                if result is None
+                else (
+                    "success"
+                    if successful_result(result)
+                    else "degraded"
+                )
+            ),
+        )
+
+    if result is None:
+
+        return (
+            "failed",
+            (
+                "not_executed"
+                if stage == "B5"
+                else "not_applicable"
+            ),
+        )
+
+    retrieval_status = (
+        "success"
+        if successful_result(result)
+        else "degraded"
+    )
+
+    if stage != "B5":
+
+        return retrieval_status, "not_applicable"
+
+    if retrieval_status != "success":
+
+        return retrieval_status, "not_executed"
+
+    if result.get("assessment_error_type"):
+
+        return retrieval_status, "failed"
+
+    assessment = result.get("sufficiency")
+
+    if assessment is None:
+
+        return retrieval_status, "failed"
+
+    return (
+        retrieval_status,
+        (
+            "success"
+            if successful_result(assessment)
+            else "degraded"
+        ),
+    )
+
+
+def overall_component_status(
+    retrieval_status,
+    assessment_status,
+):
+
+    statuses = {
+        retrieval_status,
+        assessment_status,
+    }
+
+    if "failed" in statuses:
+
+        return "failed"
+
+    if "degraded" in statuses:
+
+        return "degraded"
+
+    return "success"
+
+
+def comparison_observation_passed(observation):
+
+    retrieval_status = observation["retrieval_status"]
+    assessment_status = observation["assessment_status"]
+
+    return (
+        retrieval_status in {
+            "success",
+            "not_applicable",
+        }
+        and assessment_status in {
+            "success",
+            "degraded",
+            "not_applicable",
+        }
+        and observation["status"] != "failed"
+    )
 
 
 def summarize_configuration(
@@ -194,6 +306,10 @@ def summarize_configuration(
 
         result = observation["result"]
 
+        retrieval_status, assessment_status = (
+            component_statuses(stage, result)
+        )
+
         case = cases_by_id[
             observation["schedule"]["case_id"]
         ]
@@ -218,7 +334,7 @@ def summarize_configuration(
 
                 final_metrics.append(evaluation)
 
-                if observation["status"] == "success":
+                if retrieval_status == "success":
 
                     successful_final_metrics.append(
                         evaluation
@@ -256,30 +372,35 @@ def summarize_configuration(
                 assessment["evaluation"]
             )
 
-        if observation["status"] != "success":
+        timing_success = (
+            assessment_status == "success"
+            if stage == "B4"
+            else retrieval_status == "success"
+        )
 
-            continue
+        if timing_success:
 
-        for name, value in result.get(
-            "timing", {}
-        ).items():
+            for name, value in result.get(
+                "timing", {}
+            ).items():
 
-            if name == "shared_discovery":
+                if name == "shared_discovery":
 
-                continue
+                    continue
 
-            if (
-                type(value) in (int, float)
-                and value >= 0
-            ):
+                if (
+                    type(value) in (int, float)
+                    and value >= 0
+                ):
 
-                timings.setdefault(
-                    name, []
-                ).append(value)
+                    timings.setdefault(
+                        name, []
+                    ).append(value)
 
         if (
             stage != "B4"
             and assessment is not None
+            and assessment_status == "success"
         ):
 
             elapsed = assessment["timing"][
@@ -319,7 +440,46 @@ def summarize_configuration(
             - len(sufficiency_metrics)
         )
 
+    component_outcomes = [
+        component_statuses(
+            stage,
+            observation["result"],
+        )
+        for observation in observations
+    ]
+
+    retrieval_counts = {
+        status: sum(
+            retrieval == status
+            for retrieval, assessment
+            in component_outcomes
+        )
+        for status in (
+            "success",
+            "degraded",
+            "failed",
+            "not_applicable",
+        )
+    }
+
+    assessment_counts = {
+        status: sum(
+            assessment == status
+            for retrieval, assessment
+            in component_outcomes
+        )
+        for status in (
+            "success",
+            "degraded",
+            "failed",
+            "not_executed",
+            "not_applicable",
+        )
+    }
+
     return {
+        "retrieval_outcomes": retrieval_counts,
+        "assessment_outcomes": assessment_counts,
         "scheduled": len(observations),
         "successful": len(successful),
         "failed": len(failed),
@@ -363,7 +523,7 @@ def summarize_configuration(
             )
         },
         "failed_retrievals_scored_as_empty": (
-            len(failed)
+            retrieval_counts["failed"]
             if stage != "B4"
             else 0
         ),
@@ -605,7 +765,14 @@ def run_benchmark(
                 ),
             )
 
-            require_successful_warmup(warmup)
+            if warmup["status"] not in {
+                "success",
+                "degraded",
+            }:
+
+                raise RuntimeError(
+                    "Unexpected assessor warmup status"
+                )
 
             initialization.append({
                 "configuration": identifier,
@@ -652,10 +819,17 @@ def run_benchmark(
                     pools,
                 )
 
-                status = (
-                    "success"
-                    if successful_result(result)
-                    else "degraded"
+                retrieval_status, assessment_status = (
+                    component_statuses(stage, result)
+                )
+
+                status = overall_component_status(
+                    retrieval_status,
+                    assessment_status,
+                )
+
+                error_type = result.get(
+                    "assessment_error_type"
                 )
 
             except Exception as exc:
@@ -664,9 +838,20 @@ def run_benchmark(
 
                 error_type = type(exc).__name__
 
+                retrieval_status, assessment_status = (
+                    component_statuses(stage, None)
+                )
+
             observation = {
                 "schedule": entry.to_dict(),
                 "status": status,
+                "retrieval_status": retrieval_status,
+                "assessment_status": assessment_status,
+                "assessment_error_type": (
+                    error_type
+                    if assessment_status == "failed"
+                    else None
+                ),
                 "error_type": error_type,
                 "result": result,
                 "runner_elapsed_seconds": (
@@ -733,7 +918,18 @@ def run_benchmark(
         and summary["degraded"] == 0
     )
 
+    comparison_execution_passed = (
+        all(checks.values())
+        and all(
+            comparison_observation_passed(observation)
+            for observation in observations
+        )
+    )
+
     return {
+        "comparison_execution_passed": (
+            comparison_execution_passed
+        ),
         "runner_version": RUNNER_VERSION,
         "stage": stage,
         "dataset_fingerprint": fingerprint,

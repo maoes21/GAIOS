@@ -307,6 +307,16 @@ def print_summary(summary):
             result["scheduled"],
         )
 
+        print(
+            "  Retrieval outcomes:",
+            result["retrieval_outcomes"],
+        )
+
+        print(
+            "  Assessment outcomes:",
+            result["assessment_outcomes"],
+        )
+
         retrieval = result["final_retrieval"]
 
         if retrieval is not None:
@@ -597,15 +607,18 @@ def main():
             ),
         }
 
-        integrity_passed = all(
-            passed
-            for name, passed in checks.items()
-            if name != "repository_clean"
+        integrity_passed = (
+            all(benchmark["checks"].values())
+            and all(
+                passed
+                for name, passed in checks.items()
+                if name != "repository_clean"
+            )
         )
 
         reproducible = (
             all(checks.values())
-            and benchmark["execution_passed"]
+            and benchmark["comparison_execution_passed"]
             and arguments.mode == "full"
         )
 
@@ -672,6 +685,13 @@ def main():
     )
 
     print(
+        "Comparison execution verification:",
+        "PASS"
+        if benchmark["comparison_execution_passed"]
+        else "FAIL",
+    )
+
+    print(
         "Integrity verification:",
         "PASS"
         if integrity_passed
@@ -693,7 +713,7 @@ def main():
 
     print("Report saved:", path)
 
-    if not benchmark["execution_passed"]:
+    if not benchmark["comparison_execution_passed"]:
 
         return 1
 
