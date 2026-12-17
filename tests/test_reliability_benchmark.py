@@ -68,7 +68,7 @@ def create_fixture(mode="smoke"):
         {
             "repository": {
                 "commit": "fixture",
-                "status": "",
+                "dirty": False,
             },
             "model_identity": "fixture-model",
         },
@@ -323,9 +323,7 @@ class ManifestTests(unittest.TestCase):
             manifest["environment"]
         )
 
-        environment["repository"]["status"] = (
-            " M modified.py"
-        )
+        environment["repository"]["dirty"] = True
 
         with self.assertRaises(ValueError):
 

@@ -221,7 +221,24 @@ def build_manifest(
 
     if mode == "formal":
 
-        if environment["repository"]["status"]:
+        repository = environment.get("repository")
+
+        if not isinstance(repository, dict):
+
+            raise ValueError(
+                "Invalid repository state"
+            )
+
+        dirty = repository.get("dirty")
+
+        if type(dirty) is not bool:
+
+            raise ValueError(
+                "Repository cleanliness must be "
+                "explicitly established"
+            )
+
+        if dirty:
 
             raise ValueError(
                 "Formal benchmark requires a clean repository"
