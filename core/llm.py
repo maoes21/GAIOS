@@ -6,7 +6,9 @@ from time import perf_counter
 from typing import Callable
 
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from core.generation_transport import urlopen
 
 from config.settings import Settings, load_settings
 
